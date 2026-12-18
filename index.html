@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GRAPES SPS — Dual-Box 144H Live Telemetry Monitor</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body>
+  <div class="monitor-shell">
+    <!-- 1. TOP STATUS HEADER -->
+    <header class="top-bar">
+      <div class="top-left">
+        <span class="sps-badge">SPS</span>
+        <span id="topStatusBanner" class="telemetry-banner disconnected">
+          AWAITING USB CONNECTION | CONNECT ESP32 DUAL-BOX VIA USB
+        </span>
+      </div>
+      <div class="top-center">
+        <span id="cloudStatusText" class="muted">USB BRIDGE: READY</span>
+        <span class="sep">|</span>
+        <span id="espConnBadge" class="status-offline">ESP32: DISCONNECTED (NO USB)</span>
+        <span class="sep">|</span>
+        <span id="pngCountBanner" class="muted">144H CHARTS: 19 / FACTOR (114 TOTAL)</span>
+        <span class="sep">|</span>
+        <span id="espQueueText" class="muted">PORT: NONE</span>
+      </div>
+      <div class="top-right">
+        <span id="topClockDisplay" class="clock-text">--:--:--</span>
+      </div>
+    </header>
+
+    <!-- 2. EXPERIMENT TIMER & HARDWARE CONTROLS -->
+    <section class="timer-bar">
+      <div class="timer-left">
+        <div class="timer-label">EXPERIMENT TIMER (144H / 6-DAY RUN • 12x12H + 6x24H + 144H)</div>
+        <div class="timer-readout-row">
+          <span id="uiStopwatchDisplay" class="timer-digits offline">00:00:00</span>
+          <span id="uiTimerStatePill" class="state-pill offline">AWAITING USB</span>
+        </div>
+      </div>
+      <div class="timer-controls">
+        <button id="btnStartResume" class="ctrl-btn btn-green" onclick="sendHardwareCommand('START')">▶ START</button>
+        <button id="btnPauseExp" class="ctrl-btn btn-amber" onclick="sendHardwareCommand('PAUSE')">⏸ PAUSE</button>
+        <button id="btnResetExp" class="ctrl-btn btn-red" onclick="sendHardwareCommand('RESET')">↺ RESET</button>
+        <button id="btnTareScale" class="ctrl-btn btn-cyan" onclick="sendHardwareCommand('TARE')">⚖ TARE 0g</button>
+      </div>
+    </section>
+
+    <!-- 3. EXPERIMENT METADATA BAR -->
+    <section class="meta-bar">
+      <div class="meta-group">
+        <span class="meta-lbl">EXP:</span>
+        <span id="expIdDisplay" class="exp-box">EXP_AWAITING_USB</span>
+
+        <span class="meta-lbl">MODE:</span>
+        <span id="metaMode" class="meta-val cyan">USB HARDWARE LOCK</span>
+
+        <span class="meta-lbl">BLOCK:</span>
+        <span id="metaBlock" class="meta-val white">01/12 (0.00h / 144.0h)</span>
+
+        <span class="meta-lbl">VIEW:</span>
+        <span id="metaPeriod" class="meta-val yellow">LIVE STREAM</span>
+      </div>
+      <div class="meta-right">
+        <span id="tgSyncBadge" class="status-offline">DUAL-BOX: OFFLINE</span>
+      </div>
+    </section>
+
+    <!-- 4. SIX REAL-TIME TELEMETRY CHANNELS -->
+    <main class="channels-grid">
+      <!-- Channel 1: MASS -->
+      <div class="channel-row">
+        <div class="chart-pane">
+          <div class="chart-header">
+            <span class="ch-title green">MASS</span>
+            <span class="ch-sub">grams (HX711 Load Cell • 12x12H + 6x24H + 144H Final PNG)</span>
+          </div>
+          <canvas id="canvasMass"></canvas>
+          <div id="noSignalMass" class="no-signal-overlay">CONNECT ESP32 VIA USB TO READ HX711 LOAD CELL</div>
+        </div>
+        <div class="readout-pane">
+          <div class="ro-top green"><span>MASS</span><span>g</span></div>
+          <div id="valMass" class="ro-value green">---</div>
+          <div class="ro-foot">
+            <div id="valInitMass">INIT: ---</div>
+            <div id="valMinMass">MIN: ---</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Channel 2: MASS LOSS -->
+      <div class="channel-row">
+        <div class="chart-pane">
+          <div class="chart-header">
+            <span class="ch-title cyan">MASS LOSS</span>
+            <span class="ch-sub">% (12x12H + 6x24H + 144H Final PNG)</span>
+          </div>
+          <canvas id="canvasLoss"></canvas>
+          <div id="noSignalLoss" class="no-signal-overlay">AWAITING INITIAL SAMPLE MASS LOCK</div>
+        </div>
+        <div class="readout-pane">
+          <div class="ro-top cyan"><span>LOSS %</span><span>%</span></div>
+          <div id="valLoss" class="ro-value cyan">---</div>
+          <div class="ro-foot">
+            <div>MAX: 100</div>
+            <div id="valLossGrams">-0.0g</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Channel 3: SMART BOX HUMIDITY -->
+      <div class="channel-row">
+        <div class="chart-pane">
+          <div class="chart-header">
+            <span class="ch-title magenta">SMART BOX — FACTOR 1: HUMIDITY</span>
+            <span class="ch-sub">%RH (12x12H + 6x24H + 144H Final PNG)</span>
+          </div>
+          <canvas id="canvasHumidity"></canvas>
+          <div id="noSignalHumidity" class="no-signal-overlay">AWAITING SMART BOX DHT22 (GPIO 18)</div>
+        </div>
+        <div class="readout-pane">
+          <div class="ro-top magenta"><span>RH %</span><span>%RH</span></div>
+          <div id="valHumidity" class="ro-value magenta">---</div>
+          <div class="ro-foot">
+            <div>HI: 100</div>
+            <div id="valBlockRight">BLK 01/12</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Channel 4: SMART BOX TEMPERATURE -->
+      <div class="channel-row">
+        <div class="chart-pane">
+          <div class="chart-header">
+            <span class="ch-title yellow">SMART BOX — FACTOR 2: TEMPERATURE</span>
+            <span class="ch-sub">°C (12x12H + 6x24H + 144H Final PNG)</span>
+          </div>
+          <canvas id="canvasTemp"></canvas>
+          <div id="noSignalTemp" class="no-signal-overlay">AWAITING SMART BOX DHT22 (GPIO 18)</div>
+        </div>
+        <div class="readout-pane">
+          <div class="ro-top yellow"><span>TEMP °C</span><span>°C</span></div>
+          <div id="valTemp" class="ro-value yellow">---</div>
+          <div class="ro-foot">
+            <div>HI: 65</div>
+            <div>LO: 15</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Channel 5: CONTROL BOX HUMIDITY -->
+      <div class="channel-row">
+        <div class="chart-pane">
+          <div class="chart-header">
+            <span class="ch-title teal">CONTROL BOX — FACTOR 1: HUMIDITY</span>
+            <span class="ch-sub">%RH (12x12H + 6x24H + 144H Final PNG)</span>
+          </div>
+          <canvas id="canvasCtrlHumidity"></canvas>
+          <div id="noSignalCtrlHumidity" class="no-signal-overlay">AWAITING CONTROL BOX DHT22 (GPIO 19)</div>
+        </div>
+        <div class="readout-pane">
+          <div class="ro-top teal"><span>RH %</span><span>%RH</span></div>
+          <div id="valCtrlHumidity" class="ro-value teal">---</div>
+          <div class="ro-foot">
+            <div>HI: 100</div>
+            <div>CTRL BOX</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Channel 6: CONTROL BOX TEMPERATURE -->
+      <div class="channel-row">
+        <div class="chart-pane">
+          <div class="chart-header">
+            <span class="ch-title orange">CONTROL BOX — FACTOR 2: TEMPERATURE</span>
+            <span class="ch-sub">°C (12x12H + 6x24H + 144H Final PNG)</span>
+          </div>
+          <canvas id="canvasCtrlTemp"></canvas>
+          <div id="noSignalCtrlTemp" class="no-signal-overlay">AWAITING CONTROL BOX DHT22 (GPIO 19)</div>
+        </div>
+        <div class="readout-pane">
+          <div class="ro-top orange"><span>TEMP °C</span><span>°C</span></div>
+          <div id="valCtrlTemp" class="ro-value orange">---</div>
+          <div class="ro-foot">
+            <div>HI: 65</div>
+            <div>LO: 15</div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- 5. BOTTOM SOFTKEYS BAR (144H INTERVALS) -->
+    <footer class="bottom-bar">
+      <button class="softkey active" data-period="LIVE" onclick="setGraphPeriod('LIVE', this)">LIVE</button>
+      <button class="softkey" data-period="12H" onclick="setGraphPeriod('12H', this)">12H (12x)</button>
+      <button class="softkey" data-period="24H" onclick="setGraphPeriod('24H', this)">24H (6x)</button>
+      <button class="softkey" data-period="144H" onclick="setGraphPeriod('144H', this)">144H (FINAL)</button>
+      <button id="btnPngCharts" class="softkey green-key" onclick="openPngGalleryModal()">PNG CHARTS (19/F)</button>
+      <button class="softkey green-key" onclick="downloadAll144hZip()">SAVE PNG ZIP</button>
+      <button class="softkey" onclick="exportCsvData()">EXPORT CSV</button>
+      <button id="btnWebSerial" class="softkey purple-key" onclick="connectWebSerialDirect()">🔌 CONNECT USB</button>
+      <button class="softkey blue-key" onclick="openPinoutModal()">WIRING / CFG</button>
+    </footer>
+  </div>
+
+  <!-- PNG GALLERY MODAL -->
+  <div id="pngModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span id="pngModalTitle">144-Hour Telemetry PNG Archive (12×12H + 6×24H + 144H Final per Factor)</span>
+        <button class="close-btn" onclick="closePngGalleryModal()">✕</button>
+      </div>
+      <div id="pngFilterTabs" class="gallery-tabs"></div>
+      <div id="pngGridContainer" class="png-grid"></div>
+    </div>
+  </div>
+
+  <!-- WIRING & PINOUT MODAL -->
+  <div id="pinoutModal" class="modal-backdrop">
+    <div class="modal-card" style="max-width:720px;">
+      <div class="modal-head">
+        <span>ESP32 DUAL-BOX HARDWARE WIRING & CALIBRATION</span>
+        <button class="close-btn" onclick="closePinoutModal()">✕</button>
+      </div>
+      <div style="padding:16px; font-size:13px; line-height:1.7; color:#cbd5e1;">
+        <p><strong>1. HX711 Load Cell (Mass):</strong> DT → <code>GPIO 4</code> | SCK → <code>GPIO 5</code> | VCC → <code>3.3V</code> | GND → <code>GND</code></p>
+        <p><strong>2. Smart Box DHT22:</strong> DATA → <code>GPIO 18</code> (with 10kΩ pull-up to 3.3V) | VCC → <code>3.3V</code> | GND → <code>GND</code></p>
+        <p><strong>3. Control Box DHT22:</strong> DATA → <code>GPIO 19</code> (with 10kΩ pull-up to 3.3V) | VCC → <code>3.3V</code> | GND → <code>GND</code></p>
+        <p><strong>4. Smart Box Actuators:</strong> Mist Relay → <code>GPIO 25</code> | Cooler Relay → <code>GPIO 26</code> | Fan → <code>GPIO 27</code></p>
+        <hr style="border-color:#1b2536; margin:12px 0;" />
+        <div style="display:flex; gap:8px; align-items:center;">
+          <span>HX711 Scale Factor:</span>
+          <input id="calFactorInput" type="number" step="0.1" value="420.5" style="background:#06090f; color:#38bdf8; border:1px solid #28364d; padding:6px; border-radius:4px; font-family:inherit;" />
+          <button class="ctrl-btn btn-cyan" onclick="sendCalibration()">APPLY CAL</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
